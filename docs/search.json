@@ -1,0 +1,16 @@
+[
+  {
+    "objectID": "index.html",
+    "href": "index.html",
+    "title": "Exploratory Data Analysis",
+    "section": "",
+    "text": "Code\nlibrary(tidyverse)\nlibrary(janitor)"
+  },
+  {
+    "objectID": "index.html#install-packages-tidyverse-and-janitor",
+    "href": "index.html#install-packages-tidyverse-and-janitor",
+    "title": "Exploratory Data Analysis",
+    "section": "",
+    "text": "Code\nlibrary(tidyverse)\nlibrary(janitor)"
+  }
+]

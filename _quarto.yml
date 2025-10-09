@@ -1,12 +1,10 @@
----
-title: "Student Performance EDA"
-author: "Shohn Godboldt"
 project:
   type: website
-  output-dir: docs          # <-- GitHub Pages serves from /docs on main
+  output-dir: docs
+
 format:
   html:
-    theme: cosmo            # (try: flatly, minty, lumen…)
+    theme: cosmo
     toc: true
     toc-depth: 3
     code-fold: show
@@ -16,5 +14,3 @@ format:
 execute:
   warning: false
   message: false
-editor: visual
----

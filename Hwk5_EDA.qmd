@@ -1,0 +1,214 @@
+---
+title: "Exploratory Data Analysis"
+author: "Shohn Godboldt"
+format: html
+editor: visual
+---
+
+## Install packages tidyverse and janitor
+
+
+```{r}
+library(tidyverse)
+library(janitor)
+```
+
+# Reading the data 
+We load both files, noting that they use a semicolon (;) delimiter
+student-mat.csv has 395 rows, and student-por.csv has 649 rows.
+Each record represents a unique student’s profile. Variables include demographics (age, sex, address), family background (famsize, fedu, mjob), lifestyle (goout, dalc, walc), and academic metrics (studytime, failures, absences, and grades g1–g3).
+Inspecting the first few rows ensures we imported the columns correctly and confirms our column cleaning worked.
+```{r}
+math_raw <- readr::read_delim("student-mat.csv", delim = ";") |> clean_names()
+por_raw  <- readr::read_delim("student-por.csv",  delim = ";") |> clean_names()
+
+# quick peeks
+nrow(math_raw); nrow(por_raw)
+head(math_raw, 3)
+head(por_raw, 3)
+```
+
+# Merging the data 
+The inner join matches every identifying field the researchers used — resulting in 162 exact matches.
+That’s a small overlap, since many students don’t appear in both datasets with identical entries.
+To retain more cases, the “all-but” join (which ignores final grades and absences) yields 320 matches, ideal for EDA.
+We’ll focus on this merged dataset called combined.
+It includes both subjects’ features, allowing us to compare math and Portuguese performance side by side.
+```{r}
+# A) keys used in the UCI merge code
+join_keys <- c(
+  "school","sex","age","address","famsize","pstatus",
+  "medu","fedu","mjob","fjob","reason","guardian",
+  "traveltime","studytime","failures","schoolsup","famsup",
+  "paid","activities","nursery","higher","internet","romantic",
+  "famrel","freetime","goout","dalc","walc","health"
+)
+
+# (A) base R merge (for comparison)
+base_merge <- merge(math_raw, por_raw, by = join_keys, suffixes = c(".math",".por"))
+
+# (B) tidyverse inner_join on the same keys
+tidy_merge <- inner_join(math_raw, por_raw, by = join_keys, suffix = c(".math",".por"))
+
+# (C) practical join for analysis:
+#     join on "almost everything", but EXCLUDE outcomes/related fields
+drop_vars <- c("g1","g2","g3","paid","absences")
+all_but   <- setdiff(intersect(names(math_raw), names(por_raw)), drop_vars)
+combined  <- inner_join(math_raw, por_raw, by = all_but, suffix = c(".math",".por"))
+
+list(
+  n_math = nrow(math_raw), n_por = nrow(por_raw),
+  n_base = nrow(base_merge), n_tidy = nrow(tidy_merge), n_combined = nrow(combined)
+)
+```
+
+# Picking 4 categoical Variables and converting them into factors
+We treat school, sex, address, internet as categorical because they represent groups, not numbers.
+```{r}
+cat_vars <- c("school","sex","address","internet")
+comb <- combined |> mutate(across(all_of(cat_vars), as.factor))
+str(comb[cat_vars])
+```
+
+
+# Structures and Missing Values 
+
+The data is clean overall, with very few missing values.
+Continuous variables (like absences, G1–G3 grades) appear numeric, while social or categorical attributes are characters/factors.
+We’ll proceed with pairwise-complete computations for correlations so that missing data don’t cause bias.
+```{r}
+glimpse(comb)
+na_counts <- sapply(comb, \(x) sum(is.na(x)))
+sort(na_counts, decreasing = TRUE)[1:10]
+```
+
+
+# Categorical Tables 
+
+Internet access: 272 yes vs 48 no — roughly 85% of students report home internet.
+
+School × Sex: most attend GP, with 153 females and 134 males. MS is smaller (21 females, 12 males).
+This suggests our later plots will be dominated by GP students.
+```{r}
+tab1 <- table(comb$internet); tab1
+tab2 <- table(comb$school, comb$sex); tab2
+tab3 <- table(comb$school, comb$sex, comb$address); tab3
+```
+A 3-way table shows most GP students live in urban areas. MS has a slightly higher rural proportion.
+These patterns reflect that GP is likely in a city center.
+
+
+# Conditional Two-Way tables 
+
+Within school GP, 127 of 153 females and 120 of 134 males report internet access.
+Internet availability is therefore high regardless of sex or school, so it may not explain performance gaps directly
+```{r}
+cond_i  <- comb |> filter(school == "GP") |> (\(d) table(d$sex, d$internet))()
+cond_i
+t3_all  <- table(comb$school, comb$sex, comb$internet)
+cond_ii <- t3_all["GP", , ]
+cond_ii
+```
+
+# Dplyr, Two way with percents 
+
+The percentages confirm the visual impression: about 83–90% of both males and females have internet.
+This variable may have limited variance for modeling but remains useful for subgroup comparison.
+```{r}
+twoway <- comb |>
+  count(sex, internet, name = "n") |>
+  group_by(sex) |>
+  mutate(pct = round(100 * n / sum(n), 1)) |>
+  ungroup()
+twoway
+```
+
+# Bar charts, stacked and side by side 
+
+The stacked bar emphasizes total group sizes, while the side-by-side version clarifies relative proportions.
+We can see that both sexes have similar access rates, reinforcing earlier tables.
+In educational studies, such parity suggests technology gaps may not strongly drive grade differences in this dataset.
+```{r}
+ggplot(comb, aes(x = sex, fill = internet)) +
+  geom_bar() +
+  labs(title = "Internet Access by Sex (stacked)", x = "Sex", y = "Count")
+
+ggplot(comb, aes(x = sex, fill = internet)) +
+  geom_bar(position = "dodge") +
+  labs(title = "Internet Access by Sex (side-by-side)", x = "Sex", y = "Count")
+```
+
+# Numeric Summaries 
+
+Grades range roughly from 0–20 (European grading scale).
+Average final grade (G3) is ~11 for math and ~13 for Portuguese.
+Math grades tend to be slightly lower and more variable.
+Absences have a strong right-skew — most students attend regularly, but a few have very high absence counts.
+```{r}
+num_vars <- c("age","absences.math","absences.por",
+              "g1.math","g2.math","g3.math",
+              "g1.por","g2.por","g3.por")
+nums <- comb |> select(any_of(num_vars))
+
+nums |> summarise(across(everything(),
+  list(n = ~sum(!is.na(.x)),
+       mean = ~mean(.x, na.rm = TRUE),
+       sd = ~sd(.x, na.rm = TRUE),
+       median = ~median(.x, na.rm = TRUE))))
+```
+
+Females slightly outperform males in Portuguese, while males show a minor edge in math.
+Variation is similar across groups, showing no extreme dispersion.
+```{r}
+comb |>
+  group_by(sex) |>
+  summarise(across(any_of(num_vars),
+    list(mean = ~mean(.x, na.rm = TRUE),
+         sd = ~sd(.x, na.rm = TRUE))), .groups="drop")
+```
+
+# Correlations 
+High correlations (≥0.8) between G1, G2, and G3 for both subjects make sense — early term grades are strong predictors of final performance.
+Cross-subject correlations (e.g., G3.math vs G3.por ≈ 0.48) indicate moderate overlap, implying shared study habits or motivation across courses.
+```{r}
+num_only <- comb |> select(where(is.numeric))
+cor_mat  <- cor(num_only, use = "pairwise.complete.obs")
+cor_mat[1:6,1:6]
+```
+
+# Distrubutions 
+Histogram: Math grades cluster around 10–12 with a light right tail. Males have slightly more very high scores but also more low ones.
+
+Density: Absence counts confirm the earlier right-skew — most students miss few classes, while a handful miss many.
+
+Boxplot: Females’ median Portuguese score exceeds males’ by about one grade point, supporting gender differences often seen in language subjects.
+```{r}
+ggplot(comb, aes(x = g3.math, fill = sex)) +
+  geom_histogram(alpha = 0.6, bins = 20, position="identity") +
+  labs(title="G3(Math) by Sex")
+
+ggplot(comb, aes(x = absences.math, color = sex)) +
+  geom_density() +
+  labs(title="Absences(Math) by Sex")
+
+ggplot(comb, aes(x = sex, y = g3.por)) +
+  geom_boxplot() +
+  labs(title="G3(Por) by Sex")
+```
+
+# Scatterplots
+Each scatterplot shows a strong positive trend: higher G1 and G2 grades almost guarantee higher G3 scores.
+Facets confirm that access to internet or school location does not change this pattern — academic consistency is the key driver.
+In Portuguese, female students at both schools cluster slightly higher in G3, consistent with earlier boxplot findings.
+```{r}
+ggplot(comb, aes(x = g1.math, y = g3.math, color = internet)) +
+  geom_jitter(width=0.2,height=0.2,alpha=0.7)
+
+ggplot(comb, aes(x = g2.math, y = g3.math)) +
+  geom_jitter(width=0.2,height=0.2,alpha=0.7) +
+  facet_wrap(~ internet)
+
+ggplot(comb, aes(x = g2.por, y = g3.por)) +
+  geom_jitter(width=0.2,height=0.2,alpha=0.7) +
+  facet_grid(sex ~ school)
+```
